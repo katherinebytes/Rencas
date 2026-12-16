@@ -29,6 +29,8 @@ The calculator version skips video and sound. Some effects and layouts differ fr
 
 With PrizmSDK and Pillow installed, run `make SDK=/path/to/PrizmSDK`. The add-in goes in `DistHW`. The interface uses hand-drawn glyphs and a generated landscape. The headers in `compat` contain lookup tables, file names and timing information used to address the local data files.
 
+After `make`, push `DistHW/Rencas.g3a` with your changes to `main`. GitHub Actions checks the file and publishes it to [Cas](https://cas.k8i.xyz/) through the latest release. Changes to the converter also update the ZIP.
+
 The converter includes [unrpyc](tools/vendor/unrpyc/LICENSE). The player uses [miniz](src/miniz/miniz_tinfl.c). Z.A.T.O. is by FERRY. This is an unofficial port.
 
 *AI-Assisted, Codex, GPT-6, macOS 27.2.1*

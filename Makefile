@@ -1,4 +1,4 @@
-SDK ?= /tmp/rencas-toolchain/PrizmSDK
+SDK ?= $(firstword $(wildcard ./PrizmSDK $(HOME)/PrizmSDK $(HOME)/.t3/projects/castrack/.tools/PrizmSDK) $(HOME)/PrizmSDK)
 CC := $(SDK)/bin/sh3eb-elf-gcc
 MKG3A := $(SDK)/bin/mkg3a
 FLAGS := -mb -m4a-nofpu -mhitachi -nostdlib -Os -Wall -I$(SDK)/include -Icompat -Ibuild -ffunction-sections -fdata-sections
