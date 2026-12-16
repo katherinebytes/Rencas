@@ -23,12 +23,7 @@ jobs:
           set -euo pipefail
           zip -q -r DistHW/Rencas-tools.zip README.md requirements.txt tools
           cd DistHW
-          python3 - <<'PY'
-          from pathlib import Path
-          data = Path('Rencas.g3a').read_bytes()
-          if bytes(b ^ 255 for b in data[:8]) != b'USBPower' or len(data) != int.from_bytes(data[0x5c:0x60], 'big'):
-              raise SystemExit('Invalid G3A header or file size')
-          PY
+          python3 ../scripts/g3a.py Rencas.g3a
           sha256sum Rencas.g3a Rencas-tools.zip > SHA256SUMS
           tag="build-${GITHUB_SHA:0:12}"
           if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi

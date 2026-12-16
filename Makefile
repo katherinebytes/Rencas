@@ -10,7 +10,8 @@ build/art.stamp: tools/player_art.py tools/pixels.py
 	python3 -B tools/player_art.py
 	touch $@
 
-DistHW/Rencas.g3a: $(SOURCES) $(wildcard src/*.h src/miniz/*.h compat/*.h) build/art.stamp Makefile
+DistHW/Rencas.g3a: $(SOURCES) $(wildcard src/*.h src/miniz/*.h compat/*.h) build/art.stamp scripts/g3a.py Makefile
 	mkdir -p DistHW
 	$(CC) $(FLAGS) $(SOURCES) -T$(SDK)/toolchain/prizm.x -Wl,-static -Wl,-gc-sections -L$(SDK)/lib -lc -lfxcg -lgcc -o build/player.bin
 	$(MKG3A) -n basic:Rencas -i uns:build/unselected.png -i sel:build/selected.png build/player.bin $@
+	python3 scripts/g3a.py --finish $@
