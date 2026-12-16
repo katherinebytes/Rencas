@@ -1,0 +1,36 @@
+name: Calculator release
+on:
+  push:
+    branches: [main]
+    paths: ['DistHW/Rencas.g3a', 'tools/**', 'requirements.txt', 'README.md', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hardware-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check and publish the calculator build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip -q -r DistHW/Rencas-tools.zip README.md requirements.txt tools
+          cd DistHW
+          python3 - <<'PY'
+          from pathlib import Path
+          data = Path('Rencas.g3a').read_bytes()
+          if bytes(b ^ 255 for b in data[:8]) != b'USBPower' or len(data) != int.from_bytes(data[0x5c:0x60], 'big'):
+              raise SystemExit('Invalid G3A header or file size')
+          PY
+          sha256sum Rencas.g3a Rencas-tools.zip > SHA256SUMS
+          tag="build-${GITHUB_SHA:0:12}"
+          if gh release view "$tag" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$tag" Rencas.g3a Rencas-tools.zip SHA256SUMS --target "$GITHUB_SHA" --latest \
+            --title "Rencas · ${GITHUB_SHA:0:7}" --notes 'Player only. [Convert your own Z.A.T.O. files](https://github.com/katherinebytes/Rencas#install) before playing.'

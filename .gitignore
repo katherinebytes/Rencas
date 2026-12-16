@@ -1,0 +1,16 @@
+/build/
+/generated/
+/dist/
+*.g3a
+*.bin
+.DS_Store
+__pycache__/
+*.pyc
+/DistHW/*
+!/DistHW/Rencas.g3a
+/docs/
+/menu-preview.png
+/starship-client-code/
+*.DAT
+*.SAV
+/calculator/
