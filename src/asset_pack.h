@@ -1,6 +1,15 @@
 #ifndef RENCAS_ASSET_PACK_H
 #define RENCAS_ASSET_PACK_H
 #include <stdint.h>
+#define RNC_GLYPHS 151
+typedef struct {
+ unsigned char normal[RNC_GLYPHS][14],compact[RNC_GLYPHS][7];
+ unsigned char snow[5][16],title_snow[10][16];
+} RencasInterface;
+/* 1 loaded, 0 legacy or absent, -1 damaged, -2 insufficient memory. */
+int rencas_load_interface(RencasInterface **result);
+int rencas_read_menu(unsigned index,uint16_t *pixels);
+
 /* Draw an asset from the external pack onto a 384x216 RGB565 framebuffer.
    Returns 0 on success; negative means missing, invalid or unreadable. */
 int rencas_draw_asset(uint32_t asset_id, uint16_t *framebuffer, int x, int y);

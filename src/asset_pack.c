@@ -17,6 +17,68 @@ static tinfl_decompressor inflator;
 static uint32_t be32(const unsigned char *p){return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];}
 static unsigned be16(const unsigned char *p){return ((unsigned)p[0]<<8)|p[1];}
 static int read_at(int handle, void *dest, int size, int pos){return Bfile_ReadFile_OS(handle,dest,size,pos)==size;}
+/* RNU1 follows the final RNG3 stream. The index and image cache never see it.
+   Full screens stay on disk. Only the two fonts and snow masks need heap. */
+#define MENU_BYTES (SCREEN_W * SCREEN_H * 2)
+static uint32_t menu_offset, menu_hash[2];
+
+static uint32_t ui_checksum(const void *block, unsigned length){
+ const unsigned char *p=block;
+ uint32_t value=2166136261u;
+ while(length--)value=(value^*p++)*16777619u;
+ return value;
+}
+
+int rencas_load_interface(RencasInterface **result){
+ unsigned char header[16],last[16],footer[24];
+ uint32_t count,offset,end;
+ int h,size,status=0;
+ RencasInterface *tables;
+ *result=0;
+ menu_offset=0;
+ h=Bfile_OpenFile_OS(image_path,READ,0);
+ if(h<0)return 0;
+ size=Bfile_GetFileSize_OS(h);
+ if(size<32||!read_at(h,header,16,0)||be32(header)!=0x524e4733u)goto done;
+ count=be32(header+8);
+ if(!count||count>512||be32(header+4)!=3||be32(header+12)!=16||
+    !read_at(h,last,16,16*count))goto done;
+ offset=be32(last+4);
+ if(offset>(unsigned)size||be32(last+8)>(unsigned)size-offset)goto done;
+ end=offset+be32(last+8);
+ if(end==(unsigned)size)goto done; /* Legacy pack. */
+ status=-1;
+ offset=(end+3u)&~3u;
+ if(offset>(unsigned)size||(unsigned)size-offset!=2*MENU_BYTES+sizeof(*tables)+sizeof(footer)||
+    !read_at(h,footer,sizeof(footer),size-sizeof(footer))||
+    be32(footer)!=0x524e5531u||be32(footer+4)!=offset||be32(footer+8)!=RNC_GLYPHS)goto done;
+ tables=sys_malloc(sizeof(*tables));
+ if(!tables){status=-2;goto done;}
+ if(!read_at(h,tables,sizeof(*tables),offset+2*MENU_BYTES)||
+    ui_checksum(tables,sizeof(*tables))!=be32(footer+20)){
+  sys_free(tables);
+  goto done;
+ }
+ menu_hash[0]=be32(footer+12);
+ menu_hash[1]=be32(footer+16);
+ menu_offset=offset;
+ *result=tables;
+ status=1;
+done:
+ Bfile_CloseFile_OS(h);
+ return status;
+}
+
+int rencas_read_menu(unsigned index,uint16_t *pixels){
+ int h,ok;
+ if(!menu_offset||index>1||!pixels)return 0;
+ h=Bfile_OpenFile_OS(image_path,READ,0);
+ if(h<0)return 0;
+ ok=read_at(h,pixels,MENU_BYTES,menu_offset+index*MENU_BYTES);
+ Bfile_CloseFile_OS(h);
+ return ok&&ui_checksum(pixels,MENU_BYTES)==menu_hash[index];
+}
+
 static unsigned short blend(unsigned short dst,const unsigned char *rgba,unsigned mode,unsigned opacity){
  unsigned a=rgba[3],dr=(dst>>11)&31,dg=(dst>>5)&63,db=dst&31;
  unsigned r=rgba[0]>>3,g=rgba[1]>>2,b=rgba[2]>>3;

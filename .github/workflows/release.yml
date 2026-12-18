@@ -21,7 +21,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          zip -q -r DistHW/Rencas-tools.zip README.md requirements.txt tools
+          git ls-files README.md requirements.txt 'tools/*.py' tools/vendor/unrpyc/LICENSE |
+            zip -q DistHW/Rencas-tools.zip -@
+          unzip -tq DistHW/Rencas-tools.zip
+          if unzip -Z1 DistHW/Rencas-tools.zip | grep -Eiv '^(README.md|requirements.txt|tools/.+\.py|tools/vendor/unrpyc/LICENSE)$'; then
+            echo "Unexpected file in converter ZIP"
+            exit 1
+          fi
           cd DistHW
           python3 ../scripts/g3a.py Rencas.g3a
           sha256sum Rencas.g3a Rencas-tools.zip > SHA256SUMS

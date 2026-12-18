@@ -9,6 +9,8 @@ import tempfile
 import zlib
 from pathlib import Path, PurePosixPath
 
+from interface import append_interface
+
 TOOLS = Path(__file__).resolve().parent
 
 
@@ -29,7 +31,10 @@ def unpack(path, dest):
             rel = PurePosixPath(name)
             if rel.is_absolute() or ".." in rel.parts or "\\" in name or ":" in name:
                 raise ValueError("Unexpected file path")
-            if rel.suffix.lower() not in (".rpyc", ".png", ".jpg", ".jpeg"):
+            if dest.name == "ZATO_arch":
+                if name != "cour.ttf":
+                    continue
+            elif rel.suffix.lower() not in (".rpyc", ".png", ".jpg", ".jpeg"):
                 continue
             target = dest / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -59,11 +64,14 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         data = work / "data/files"
-        for name in ("scripts", "images"):
+        for name in ("ZATO_arch", "scripts", "images"):
             path = game / (name + ".rpa")
             if not path.is_file():
                 parser.error(f"Missing {path}. Select the folder containing the .rpa files.")
             unpack(path, data / name)
+
+        if not (data / "ZATO_arch/cour.ttf").is_file():
+            parser.error("Missing cour.ttf in ZATO_arch.rpa. Check your Z.A.T.O. installation.")
 
         def run(tool, *options):
             subprocess.run([sys.executable, "-B", TOOLS / (tool + ".py"), *options],
@@ -75,6 +83,7 @@ def main():
         run("pack_timeline")
         run("pack_images", "--root", data / "images")
         run("pack_hq_images", "--root", data / "images", "--output", "generated/RNCIMG.DAT")
+        append_interface(work / "generated/RNCIMG.DAT", data)
         args.out.mkdir(exist_ok=True, parents=True)
         for name in files:
             shutil.copyfile(work / "generated" / name, args.out / name)

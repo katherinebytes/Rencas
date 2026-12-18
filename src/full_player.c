@@ -47,6 +47,13 @@ static unsigned nglyphs,rowcount, speaker_now, text_columns;
 static char text[2048];
 static unsigned char scene[2048], timeline[2048];
 static uint16_t *primary, *secondary;
+/* Legacy packs keep the public player’s original, game-independent UI. */
+static RencasInterface *ui;
+static const unsigned char (*normal_font)[14]=story_font;
+static const unsigned char (*compact_font)[7]=story_font_small;
+static const unsigned char (*scene_snow)[16]=snow_alpha;
+static const unsigned char (*title_snow)[16]=snow_title_alpha;
+static int cached_menu=-1;
 static int start_fresh;
 static int debug_play_timeline;
 static unsigned auto_mode,skip_mode;
@@ -117,14 +124,14 @@ static void glyph(int x,int y,uint16_t code,uint16_t color){
  unsigned low=0,high=sizeof(story_font_codes)/sizeof(story_font_codes[0]),i,j;
  while(low<high){unsigned mid=(low+high)/2;if(story_font_codes[mid]<code)low=mid+1;else high=mid;}
  if(low>=sizeof(story_font_codes)/sizeof(story_font_codes[0])||story_font_codes[low]!=code)return;
- for(i=0;i<14;i++)for(j=0;j<8;j++)if((story_font[low][i]&(128>>j)) && x+(int)j<W&&y+(int)i<H && x+(int)j>=0&&y+(int)i>=0)vram[(y+i)*W+x+j]=color;
+ for(i=0;i<14;i++)for(j=0;j<8;j++)if((normal_font[low][i]&(128>>j)) && x+(int)j<W&&y+(int)i<H && x+(int)j>=0&&y+(int)i>=0)vram[(y+i)*W+x+j]=color;
 }
 static void label(int x,int y,const char *s,uint16_t color){while(*s&&x<W-8){glyph(x,y,(unsigned char)*s++,color);x+=8;}}
 static void small_glyph(int x,int y,uint16_t code,uint16_t color){
  unsigned low=0,high=sizeof(story_font_small_codes)/sizeof(story_font_small_codes[0]),i,j;
  while(low<high){unsigned mid=(low+high)/2;if(story_font_small_codes[mid]<code)low=mid+1;else high=mid;}
  if(low>=sizeof(story_font_small_codes)/sizeof(story_font_small_codes[0])||story_font_small_codes[low]!=code)return;
- for(i=0;i<7;i++)for(j=0;j<3;j++)if((story_font_small[low][i]&(4>>j))&&x+(int)j>=0&&x+(int)j<W&&y+(int)i>=0&&y+(int)i<H)vram[(y+i)*W+x+j]=color;
+ for(i=0;i<7;i++)for(j=0;j<3;j++)if((compact_font[low][i]&(4>>j))&&x+(int)j>=0&&x+(int)j<W&&y+(int)i>=0&&y+(int)i<H)vram[(y+i)*W+x+j]=color;
 }
 static void styled_glyph(int x,int y,uint16_t code,unsigned style,int compact,unsigned scale){
  unsigned low=0,high=compact?sizeof(story_font_small_codes)/sizeof(story_font_small_codes[0]):sizeof(story_font_codes)/sizeof(story_font_codes[0]);
@@ -132,7 +139,7 @@ static void styled_glyph(int x,int y,uint16_t code,unsigned style,int compact,un
  while(low<high){unsigned mid=(low+high)/2;uint16_t c=compact?story_font_small_codes[mid]:story_font_codes[mid];if(c<code)low=mid+1;else high=mid;}
  if(low>=count||(compact?story_font_small_codes[low]:story_font_codes[low])!=code)return;
  for(i=0;i<height;i++)for(j=0;j<width;j++){
-  unsigned bits=compact?story_font_small[low][i]:story_font[low][i],mask=compact?(4u>>j):(128u>>j);
+  unsigned bits=compact?compact_font[low][i]:normal_font[low][i],mask=compact?(4u>>j):(128u>>j);
   if(bits&mask){unsigned a,b;int dx=x+(int)(j*scale)+((style&STYLE_ITALIC)&&(compact?i<3:i<7)?(int)scale:0),dy=y+(int)(i*scale);
    for(b=0;b<scale;b++)for(a=0;a<scale;a++){int px=dx+(int)a,py=dy+(int)b;
     if(px>=0&&px<W&&py>=0&&py<H){vram[py*W+px]=color;if((style&STYLE_BOLD)&&px+1<W)vram[py*W+px+1]=color;}}
@@ -630,7 +637,7 @@ static void snow_draw(void){
   y=(int)((seed>>9)%215u);y=vy<0?(y+215-(ty%215))%215:(y+ty)%215;
   if(menu_mode)x=85+x%297;
   kind=(unsigned)(spec-snow_previews);
-  alpha=menu_mode?snow_title_alpha[cached->depth]:snow_alpha[kind==1||kind==3?1:kind==4?2:kind==5?3:kind==6?4:0];
+  alpha=menu_mode?title_snow[cached->depth]:scene_snow[kind==1||kind==3?1:kind==4?2:kind==5?3:kind==6?4:0];
   d->x=(short)(x-2);d->y=(short)(y-2);
   for(k=0;k<16;k++){int px=d->x+(k&3),py=d->y+(k>>2);unsigned a=alpha[k];uint16_t *target=snow_composing?vram:primary;
    if(px<0||px>=W||py<0||py>=H){d->under[k]=0;continue;}
@@ -785,6 +792,7 @@ static int transition_scene(const unsigned char *data,int length,unsigned effect
   vram=primary;if(!draw_transition_target(data,length,card))return 0;
   Bdisp_PutDisp_DD();snow_reset(particle_mode(data,length));if(effect==10)wait_ms(ms,1);if(length>0&&length<=(int)sizeof(cached_scene_data)){memcpy(cached_scene_data,data,(unsigned)length);cached_scene_length=length;cached_scene_index=0xffffffffu;}return 1;
  }
+ cached_menu=-1;
  leaving=(effect==8||effect==9||effect==3||effect==4);
  layer_move=effect>=5&&effect<=9&&cached_scene_length>=3;
  if(leaving){for(i=0;i<W*H;i++)secondary[i]=primary[i];}
@@ -974,8 +982,27 @@ static void unlock_gallery(uint32_t position){
   if(gallery_unlock_frame[i]==position && !(gallery_bits[i/32]&(1u<<(i%32)))){gallery_bits[i/32]|=1u<<(i%32);changed=1;}
  if(changed&&!write_preferences())message("GALLERY SAVE FAILED","Check available storage.");
 }
+/* Reuse the transition buffer while navigating menus. Invalidate on both
+   transition and inspector writes. Direct reads work without secondary VRAM. */
+static int packed_menu(int index){
+ int cache;
+ if(!ui)return 0;
+ cache=back_buffer_ok()&&secondary!=vram;
+ if(!cache||cached_menu!=index){
+  cached_menu=-1;
+  if(!rencas_read_menu(index,cache?secondary:vram)){
+   message("MENU DATA ERROR","Reconvert RNCIMG.DAT.");
+   return 0;
+  }
+  if(cache)cached_menu=index;
+ }
+ if(cache)memcpy(vram,secondary,sizeof(menu_native));
+ return 1;
+}
 static void game_menu_background(void){
- unsigned i,p=0;cached_cursor=0xffffffffu;int n;rect(0,0,W,H,0);
+ unsigned i,p=0;cached_cursor=0xffffffffu;int n;
+ if(packed_menu(1))return;
+ rect(0,0,W,H,0);
  for(i=0;i+1<sizeof(game_menu_image)&&p<W*H;i+=2){n=game_menu_image[i];while(n--&&p<W*H)vram[p++]=game_menu_palette[game_menu_image[i+1]];}
 }
 static void preview_line(int x,int y,const char *value,uint16_t color){
@@ -1023,7 +1050,7 @@ static int slots(int writing){
   }
  }
 }
-static void menu_image_draw(void){memcpy(vram,menu_native,sizeof(menu_native));}
+static void menu_image_draw(void){if(!packed_menu(0))memcpy(vram,menu_native,sizeof(menu_native));}
 static void help_screen(void){
  int key;game_menu_background();label(12,45,"CONTROLS",0xffff);
  rect(96,28,276,150,0);frame(96,28,276,150,0x7bef);
@@ -1354,7 +1381,7 @@ static void inspector_play_animation(unsigned index){
    unsigned fade=((unsigned)anim->frames[frame_index].fade*125u)>>4;
    if(!first&&fade&&back_buffer_ok()){
     unsigned previous=0,i;int last;
-    vram=secondary;rect(0,0,W,H,0);
+    cached_menu=-1;vram=secondary;rect(0,0,W,H,0);
     if(rencas_draw_asset_fitted(anim->frames[frame_index].asset,vram)<0){vram=primary;return;}
     inspector_header(animation_names[index],index,ANIMATION_COUNT);
     inspector_footer("EXE PLAY  ARROWS SELECT  EXIT");vram=primary;start=last=RTC_GetTicks();
@@ -1497,7 +1524,17 @@ static void splash_screen(void){
  for(i=0;i<2;i++){rect(0,0,W,H,0);if(rencas_draw_asset(images[i],vram,0,0)<0)return;Bdisp_PutDisp_DD();wait_ms(100,1);}
 }
 void main(void){
- int key, per;EnableStatusArea(3);Bdisp_EnableColor(1);primary=GetVRAMAddress();secondary=GetSecondaryVRAMAddress();vram=primary;read_preferences();read_progress_init();splash_screen();
+ int key, per;EnableStatusArea(3);Bdisp_EnableColor(1);primary=GetVRAMAddress();secondary=GetSecondaryVRAMAddress();vram=primary;
+ int loaded=rencas_load_interface(&ui);
+ if(loaded==1){
+  normal_font=ui->normal;
+  compact_font=ui->compact;
+  scene_snow=ui->snow;
+  title_snow=ui->title_snow;
+ }else if(loaded<0){
+  message("INTERFACE UNAVAILABLE",loaded==-2?"Low memory. Using basic menus.":"Reconvert RNCIMG.DAT.");
+ }
+ read_preferences();read_progress_init();splash_screen();
  while(menu()){
  autosave_begin();
  if(start_fresh){reveal_cursor=0xffffffffu;if(!play_timeline(cursor)){message("MISSING TIMING DATA","Install RNCTIM.DAT and try again.");continue;}}

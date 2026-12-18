@@ -11,6 +11,6 @@ __pycache__/
 /docs/
 /menu-preview.png
 /starship-client-code/
-*.DAT
-*.SAV
+*.[dD][aA][tT]
+*.[sS][aA][vV]
 /calculator/
